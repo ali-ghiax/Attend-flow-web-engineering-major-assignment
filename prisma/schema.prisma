@@ -1,0 +1,871 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PlatformRole {
+  NONE
+  PLATFORM_ADMIN
+}
+
+enum InstitutionStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum InstitutionRole {
+  INSTITUTION_ADMIN
+}
+
+enum SocietyStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  EXPIRED
+}
+
+enum InvitationKind {
+  INSTITUTION_ADMIN
+  COORDINATOR
+  STUDENT_BIND
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  PAUSED
+  CLOSED
+  CANCELLED
+  ARCHIVED
+}
+
+enum TemplateStatus {
+  DRAFT
+  APPROVED
+  ARCHIVED
+}
+
+enum ColumnKind {
+  VERIFIED_PROFILE
+  EVENT_METADATA
+  GENERATED
+  STUDENT_INPUT
+  CONSTANT
+  BLANK
+}
+
+enum FormStatus {
+  DRAFT
+  PUBLISHED
+  SUPERSEDED
+}
+
+enum FieldType {
+  TEXT
+  MULTILINE
+  DATE
+  NUMBER
+  EMAIL
+  SELECT
+  RADIO
+  CHECKBOX
+}
+
+enum AttendanceStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  FLAGGED
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  EXPIRED
+}
+
+enum PlanCode {
+  FREE
+  BASIC
+  PROFESSIONAL
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  GRACE
+  CANCELLED
+  PAST_DUE
+}
+
+enum BillingInterval {
+  MONTHLY
+  ANNUAL
+}
+
+enum OutboxStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  DEAD
+}
+
+enum TicketStatus {
+  OPEN
+  ASSIGNED
+  WAITING
+  RESOLVED
+  CLOSED
+}
+
+model User {
+  id             String       @id @default(cuid())
+  name           String?
+  email          String       @unique
+  emailVerified  DateTime?
+  image          String?
+  platformRole   PlatformRole @default(NONE)
+  sessionVersion Int          @default(1)
+  mfaEnabled     Boolean      @default(false)
+  mfaSecretEnc   String?
+  locale         String       @default("en")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  accounts       Account[]
+  sessions       Session[]
+  recoveryCodes  RecoveryCode[]
+  memberships    InstitutionMembership[]
+  assignments    SocietyAssignment[]
+  studentProfiles StudentProfile[]
+  invitationsSent Invitation[] @relation("InvitationSender")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  userAgent    String?
+  ipMasked     String?
+  createdAt    DateTime @default(now())
+  lastSeenAt   DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model RecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model RateLimitBucket {
+  id          String   @id
+  count       Int
+  windowStart DateTime
+  updatedAt   DateTime @updatedAt
+}
+
+model Plan {
+  id                    String   @id @default(cuid())
+  code                  PlanCode @unique
+  name                  String
+  monthlyPricePkr       Int
+  annualDiscountBps     Int      @default(1000)
+  maxActiveSocieties    Int
+  maxEventsPerMonth     Int
+  maxSubmissionsPerMonth Int
+  customTemplates       Boolean
+  advancedAnalytics     Boolean
+  multipleAdmins        Boolean
+  customBranding        Boolean
+  prioritySupport       Boolean
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  subscriptions         Subscription[]
+}
+
+model Institution {
+  id              String            @id @default(cuid())
+  name            String
+  slug            String            @unique
+  timezone        String            @default("Asia/Karachi")
+  status          InstitutionStatus @default(ACTIVE)
+  localeDefault   String            @default("en")
+  logoFileId      String?
+  brandPrimary    String            @default("#0B1F3A")
+  brandAccent     String            @default("#0F766E")
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  memberships     InstitutionMembership[]
+  societies       Society[]
+  invitations     Invitation[]
+  students        StudentProfile[]
+  events          Event[]
+  templates       WorkbookTemplate[]
+  subscriptions   Subscription[]
+  usagePeriods    UsagePeriod[]
+  auditEntries    AuditEntry[]
+  oidc            OidcConnection?
+  apiCredentials  ApiCredential[]
+  tickets         SupportTicket[]
+  savedFilters    SavedFilter[]
+  scheduledReports ScheduledReport[]
+}
+
+model InstitutionMembership {
+  id             String           @id @default(cuid())
+  institutionId  String
+  userId         String
+  role           InstitutionRole
+  status         MembershipStatus @default(ACTIVE)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  institution    Institution      @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([institutionId, userId])
+  @@index([userId, status])
+}
+
+model Society {
+  id             String        @id @default(cuid())
+  institutionId  String
+  name           String
+  slug           String
+  description    String        @default("")
+  status         SocietyStatus @default(ACTIVE)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  institution    Institution   @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  assignments    SocietyAssignment[]
+  memberships    SocietyMembership[]
+  events         Event[]
+  invitations    Invitation[]
+
+  @@unique([institutionId, slug])
+  @@unique([institutionId, id])
+  @@index([institutionId, status])
+}
+
+model SocietyAssignment {
+  id             String           @id @default(cuid())
+  institutionId  String
+  societyId      String
+  userId         String
+  status         MembershipStatus @default(ACTIVE)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  society        Society          @relation(fields: [institutionId, societyId], references: [institutionId, id], onDelete: Cascade)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([societyId, userId])
+  @@index([institutionId, userId, status])
+}
+
+model Invitation {
+  id             String           @id @default(cuid())
+  institutionId  String
+  societyId      String?
+  email          String
+  kind           InvitationKind
+  status         InvitationStatus @default(PENDING)
+  tokenHash      String           @unique
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  invitedById    String
+  studentProfileId String?
+  createdAt      DateTime         @default(now())
+  institution    Institution      @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  society        Society?         @relation(fields: [institutionId, societyId], references: [institutionId, id])
+  invitedBy      User             @relation("InvitationSender", fields: [invitedById], references: [id])
+
+  @@index([institutionId, email, status])
+}
+
+model StudentProfile {
+  id                   String           @id @default(cuid())
+  institutionId        String
+  userId               String?
+  registrationNumber   String
+  fullName             String
+  verifiedEmail        String
+  department           String
+  status               MembershipStatus @default(ACTIVE)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  institution          Institution      @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  user                 User?            @relation(fields: [userId], references: [id])
+  memberships          SocietyMembership[]
+  attendance           AttendanceRecord[]
+
+  @@unique([institutionId, registrationNumber])
+  @@unique([institutionId, verifiedEmail])
+  @@unique([institutionId, id])
+  @@index([institutionId, status])
+}
+
+model SocietyMembership {
+  id               String           @id @default(cuid())
+  institutionId    String
+  societyId        String
+  studentProfileId String
+  status           MembershipStatus @default(ACTIVE)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  society          Society          @relation(fields: [institutionId, societyId], references: [institutionId, id], onDelete: Cascade)
+  student          StudentProfile   @relation(fields: [institutionId, studentProfileId], references: [institutionId, id], onDelete: Cascade)
+
+  @@unique([societyId, studentProfileId])
+  @@index([institutionId, societyId, status])
+}
+
+model RosterImport {
+  id             String   @id @default(cuid())
+  institutionId  String
+  societyId      String
+  mode           String
+  status         String
+  createdById    String
+  summaryJson    Json
+  createdAt      DateTime @default(now())
+  committedAt    DateTime?
+  rows           RosterImportRow[]
+
+  @@index([institutionId, societyId, createdAt])
+}
+
+model RosterImportRow {
+  id             String  @id @default(cuid())
+  importId       String
+  rowNumber      Int
+  rawJson        Json
+  normalizedJson Json?
+  errorsJson     Json
+  action         String?
+  import         RosterImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, rowNumber])
+}
+
+model WorkbookTemplate {
+  id             String         @id @default(cuid())
+  institutionId  String
+  name           String
+  status         TemplateStatus @default(DRAFT)
+  createdById    String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  institution    Institution    @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  versions       TemplateVersion[]
+
+  @@index([institutionId, status])
+}
+
+model TemplateVersion {
+  id               String   @id @default(cuid())
+  institutionId    String
+  templateId       String
+  versionNumber    Int
+  originalFileId   String
+  checksumSha256   String
+  sheetName        String
+  headerRow        Int
+  dataStartRow     Int
+  footerStartRow   Int?
+  status           TemplateStatus @default(DRAFT)
+  approvedById     String?
+  approvedAt       DateTime?
+  createdAt        DateTime @default(now())
+  template         WorkbookTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  columns          TemplateColumn[]
+  forms            FormDefinition[]
+  events           Event[]
+
+  @@unique([templateId, versionNumber])
+  @@index([institutionId])
+}
+
+model TemplateColumn {
+  id               String     @id @default(cuid())
+  institutionId    String
+  templateVersionId String
+  columnIndex      Int
+  columnLetter     String
+  headerText       String
+  displayLabel     String
+  kind             ColumnKind
+  sourceKey        String?
+  constantValue    String?
+  required         Boolean    @default(false)
+  templateVersion  TemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([templateVersionId, columnIndex])
+}
+
+model FormDefinition {
+  id               String     @id @default(cuid())
+  institutionId    String
+  templateVersionId String
+  status           FormStatus @default(DRAFT)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  templateVersion  TemplateVersion @relation(fields: [templateVersionId], references: [id])
+  versions         FormVersion[]
+}
+
+model FormVersion {
+  id               String     @id @default(cuid())
+  institutionId    String
+  formId           String
+  versionNumber    Int
+  status           FormStatus @default(DRAFT)
+  schemaJson       Json
+  createdAt        DateTime   @default(now())
+  publishedAt      DateTime?
+  form             FormDefinition @relation(fields: [formId], references: [id], onDelete: Cascade)
+  fields           FormField[]
+  events           Event[]
+  attendance       AttendanceRecord[]
+
+  @@unique([formId, versionNumber])
+}
+
+model FormField {
+  id               String    @id @default(cuid())
+  institutionId    String
+  formVersionId    String
+  stableKey        String
+  labelEn          String
+  labelUr          String    @default("")
+  helpTextEn       String    @default("")
+  helpTextUr       String    @default("")
+  fieldType        FieldType
+  required         Boolean   @default(false)
+  readOnly         Boolean   @default(false)
+  sortOrder        Int
+  minLength        Int?
+  maxLength        Int?
+  minValue         Float?
+  maxValue         Float?
+  choicesJson      Json?
+  exportColumn     String
+  formVersion      FormVersion @relation(fields: [formVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([formVersionId, stableKey])
+}
+
+model Event {
+  id                 String      @id @default(cuid())
+  institutionId      String
+  societyId          String
+  title              String
+  description        String      @default("")
+  venue              String      @default("")
+  timezone           String
+  startsAt           DateTime
+  endsAt             DateTime
+  opensAt            DateTime
+  closesAt           DateTime
+  capacity           Int?
+  status             EventStatus @default(DRAFT)
+  formVersionId      String?
+  templateVersionId  String?
+  publishedAt        DateTime?
+  closedManually     Boolean     @default(false)
+  usageCounted       Boolean     @default(false)
+  createdById        String
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+  institution        Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  society            Society     @relation(fields: [institutionId, societyId], references: [institutionId, id])
+  formVersion        FormVersion? @relation(fields: [formVersionId], references: [id])
+  templateVersion    TemplateVersion? @relation(fields: [templateVersionId], references: [id])
+  links              EventLink[]
+  snapshots          EventRosterSnapshot[]
+  attendance         AttendanceRecord[]
+  exportJobs         ExportJob[]
+
+  @@unique([institutionId, id])
+  @@index([institutionId, societyId, status])
+  @@index([institutionId, opensAt, closesAt])
+}
+
+model EventLink {
+  id             String    @id @default(cuid())
+  institutionId  String
+  eventId        String
+  tokenHash      String    @unique
+  tokenHint      String
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  revokedAt      DateTime?
+  event          Event     @relation(fields: [institutionId, eventId], references: [institutionId, id], onDelete: Cascade)
+
+  @@index([institutionId, eventId, active])
+}
+
+model EventRosterSnapshot {
+  id               String   @id @default(cuid())
+  institutionId    String
+  eventId          String
+  studentProfileId String
+  registrationNumber String
+  capturedAt       DateTime @default(now())
+  event            Event    @relation(fields: [institutionId, eventId], references: [institutionId, id], onDelete: Cascade)
+
+  @@unique([eventId, studentProfileId])
+}
+
+model AttendanceRecord {
+  id                 String           @id @default(cuid())
+  institutionId      String
+  eventId            String
+  studentProfileId   String
+  formVersionId      String
+  status             AttendanceStatus @default(PENDING)
+  submittedAt        DateTime
+  answersJson        Json
+  originalAnswersJson Json
+  reviewNote         String?
+  reviewedById       String?
+  reviewedAt         DateTime?
+  secondReviewerId   String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  event              Event            @relation(fields: [institutionId, eventId], references: [institutionId, id])
+  student            StudentProfile   @relation(fields: [institutionId, studentProfileId], references: [institutionId, id])
+  formVersion        FormVersion      @relation(fields: [formVersionId], references: [id])
+  receipt            AttendanceReceipt?
+  reviews            ReviewHistory[]
+
+  @@unique([institutionId, eventId, studentProfileId])
+  @@index([institutionId, eventId, status])
+  @@index([institutionId, submittedAt])
+}
+
+model AttendanceReceipt {
+  id                 String   @id @default(cuid())
+  institutionId      String
+  attendanceId       String   @unique
+  receiptCode        String   @unique
+  issuedAt           DateTime @default(now())
+  attendance         AttendanceRecord @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+}
+
+model ReviewHistory {
+  id             String           @id @default(cuid())
+  institutionId  String
+  attendanceId   String
+  actorUserId    String
+  fromStatus     AttendanceStatus
+  toStatus       AttendanceStatus
+  reason         String?
+  correctionJson Json?
+  createdAt      DateTime         @default(now())
+  attendance     AttendanceRecord @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+
+  @@index([institutionId, attendanceId, createdAt])
+}
+
+model IdempotencyRecord {
+  id             String   @id @default(cuid())
+  institutionId  String
+  actorKey       String
+  key            String
+  requestHash    String
+  responseJson   Json
+  createdAt      DateTime @default(now())
+
+  @@unique([institutionId, actorKey, key])
+}
+
+model ExportJob {
+  id               String    @id @default(cuid())
+  institutionId    String
+  eventId          String
+  requestedById    String
+  status           JobStatus @default(QUEUED)
+  filterJson       Json
+  includeStatuses  String[]
+  official         Boolean   @default(true)
+  sourceVersionId  String
+  rowCount         Int?
+  checksumSha256   String?
+  resultFileId     String?
+  errorMessage     String?
+  expiresAt        DateTime?
+  createdAt        DateTime  @default(now())
+  startedAt        DateTime?
+  finishedAt       DateTime?
+  event            Event     @relation(fields: [institutionId, eventId], references: [institutionId, id])
+
+  @@index([institutionId, status, createdAt])
+}
+
+model StoredFile {
+  id             String   @id @default(cuid())
+  institutionId  String?
+  purpose        String
+  bucket         String
+  objectKey      String   @unique
+  contentType    String
+  byteSize       Int
+  checksumSha256 String
+  createdById    String?
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime?
+
+  @@index([institutionId, purpose])
+}
+
+model AuditEntry {
+  id             String   @id @default(cuid())
+  institutionId  String?
+  actorUserId    String?
+  action         String
+  resourceType   String
+  resourceId     String?
+  requestId      String
+  detailsJson    Json
+  createdAt      DateTime @default(now())
+  institution    Institution? @relation(fields: [institutionId], references: [id])
+
+  @@index([institutionId, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
+model Subscription {
+  id               String             @id @default(cuid())
+  institutionId    String
+  planId           String
+  status           SubscriptionStatus @default(ACTIVE)
+  interval         BillingInterval    @default(MONTHLY)
+  currentPeriodStart DateTime
+  currentPeriodEnd DateTime
+  scheduledPlanId  String?
+  cancelAtPeriodEnd Boolean           @default(false)
+  graceUntil       DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  institution      Institution        @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  plan             Plan               @relation(fields: [planId], references: [id])
+
+  @@index([institutionId, status])
+}
+
+model UsagePeriod {
+  id               String   @id @default(cuid())
+  institutionId    String
+  yearMonth        String
+  eventsPublished  Int      @default(0)
+  submissionsAccepted Int   @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  institution      Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  @@unique([institutionId, yearMonth])
+}
+
+model UsageLedger {
+  id             String   @id @default(cuid())
+  institutionId  String
+  yearMonth      String
+  kind           String
+  resourceId     String
+  createdAt      DateTime @default(now())
+
+  @@unique([institutionId, kind, resourceId])
+}
+
+model NotificationOutbox {
+  id             String       @id @default(cuid())
+  institutionId  String?
+  toEmail        String
+  templateKey    String
+  payloadJson    Json
+  status         OutboxStatus @default(PENDING)
+  attempts       Int          @default(0)
+  lastError      String?
+  idempotencyKey String       @unique
+  createdAt      DateTime     @default(now())
+  sentAt         DateTime?
+
+  @@index([status, createdAt])
+}
+
+model NotificationPreference {
+  id             String  @id @default(cuid())
+  userId         String  @unique
+  invitations    Boolean @default(true)
+  reminders      Boolean @default(true)
+  receipts       Boolean @default(true)
+  reviews        Boolean @default(true)
+  quotaAlerts    Boolean @default(true)
+}
+
+model BillingInvoice {
+  id             String   @id @default(cuid())
+  institutionId  String
+  number         String   @unique
+  amountPkr      Int
+  status         String
+  periodLabel    String
+  issuedAt       DateTime @default(now())
+  paidAt         DateTime?
+  confirmedById  String?
+}
+
+model BillingPayment {
+  id             String   @id @default(cuid())
+  institutionId  String
+  invoiceId      String
+  provider       String
+  providerRef    String
+  amountPkr      Int
+  status         String
+  createdAt      DateTime @default(now())
+
+  @@unique([provider, providerRef])
+}
+
+model BillingWebhookEvent {
+  id             String   @id @default(cuid())
+  provider       String
+  eventId        String
+  payloadJson    Json
+  processedAt    DateTime?
+  createdAt      DateTime @default(now())
+
+  @@unique([provider, eventId])
+}
+
+model OidcConnection {
+  id             String   @id @default(cuid())
+  institutionId  String   @unique
+  issuer         String
+  clientId       String
+  clientSecretEnc String
+  enabled        Boolean  @default(false)
+  institution    Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+}
+
+model ApiCredential {
+  id             String   @id @default(cuid())
+  institutionId  String
+  name           String
+  keyHash        String   @unique
+  scopes         String[]
+  lastUsedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime @default(now())
+  institution    Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+}
+
+model SupportTicket {
+  id             String       @id @default(cuid())
+  institutionId  String
+  createdById    String
+  subject        String
+  status         TicketStatus @default(OPEN)
+  assignedToId   String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  institution    Institution  @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  replies        SupportTicketReply[]
+}
+
+model SupportTicketReply {
+  id             String   @id @default(cuid())
+  ticketId       String
+  authorId       String
+  body           String
+  createdAt      DateTime @default(now())
+  ticket         SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+}
+
+model SavedFilter {
+  id             String   @id @default(cuid())
+  institutionId  String
+  ownerUserId    String
+  name           String
+  queryJson      Json
+  createdAt      DateTime @default(now())
+  institution    Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+}
+
+model ScheduledReport {
+  id             String   @id @default(cuid())
+  institutionId  String
+  ownerUserId    String
+  eventId        String?
+  cronLabel      String
+  filterJson     Json
+  nextRunAt      DateTime
+  lastJobId      String?
+  institution    Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+}
+
+model PlatformSetting {
+  key            String   @id
+  valueJson      Json
+  updatedAt      DateTime @updatedAt
+}
+
+model JobLock {
+  name           String   @id
+  lockedUntil    DateTime
+  lockedBy       String
+}

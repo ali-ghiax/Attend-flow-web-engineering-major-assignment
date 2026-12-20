@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      APP_URL: http://localhost:3000
+      AUTH_SECRET: ci-attendflow-auth-secret-value
+      AUTH_URL: http://localhost:3000
+      AUTH_TRUST_HOST: "true"
+      EMAIL_FROM: AttendFlow <beth.t@example.com>
+      EMAIL_SERVER: smtp://127.0.0.1:1025
+      MAIL_MODE: catcher
+      FILE_STORAGE: local
+      DOWNLOAD_SIGNING_SECRET: ci-attendflow-download-secret
+      ALLOW_DEMO_SEED: "true"
+      DATABASE_URL: postgresql://attendflow_app:attendflow_app_local@localhost:5432/attendflow?schema=public
+      MIGRATE_DATABASE_URL: postgresql://attendflow_migrator:attendflow_migrator_local@localhost:5432/attendflow?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -f scripts/provision-db.sql
+      - run: PGPASSWORD=attendflow_migrator_local psql -h localhost -U attendflow_migrator -d attendflow -f prisma/migrations/20261220120000_init/migration.sql
+      - run: PGPASSWORD=attendflow_migrator_local psql -h localhost -U attendflow_migrator -d attendflow -f scripts/apply-security.sql
+      - run: npx prisma generate
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
